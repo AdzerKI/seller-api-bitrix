@@ -4,10 +4,9 @@ use Bitrix\Main\Context;
 use Bitrix\Main\Localization\Loc;
 use Bitrix\Main\Loader;
 use Bitrix\Main\ModuleManager;
-use Masstech\Opotopo\Events;
+use Masstech\Opotopo\Installation;
 use Masstech\Opotopo\Schema;
 use Masstech\Opotopo\Settings;
-use Masstech\Opotopo\Sync;
 
 Loc::loadMessages(__FILE__);
 
@@ -69,10 +68,7 @@ class masstech_opotopo extends CModule
         }
         ModuleManager::registerModule($this->MODULE_ID);
         Loader::requireModule($this->MODULE_ID);
-        Schema::install();
-        CopyDirFiles(__DIR__.'/js', $_SERVER['DOCUMENT_ROOT'].'/bitrix/js', true, true);
-        Events::register();
-        Sync::schedule();
+        Installation::ensure();
 
         return true;
     }
@@ -85,9 +81,7 @@ class masstech_opotopo extends CModule
         if ((int) $request->get(self::STEP) < self::CONFIRMED) {
             $APPLICATION->IncludeAdminFile($this->MODULE_NAME, __DIR__.'/unstep1.php');
         }
-        CAgent::RemoveModuleAgents($this->MODULE_ID);
-        Events::unregister();
-        DeleteDirFilesEx('/bitrix/js/'.$this->MODULE_ID);
+        Installation::remove();
         if ($request->get(self::SAVE_DATA) !== self::YES) {
             Schema::drop();
             Settings::clear();

@@ -6,6 +6,7 @@ use Bitrix\Main\Localization\Loc;
 use Bitrix\Main\Type\DateTime;
 use Bitrix\Sale\Order;
 use Masstech\Opotopo\Controller\Fulfillment;
+use Masstech\Opotopo\Installation;
 use Masstech\Opotopo\Orders\OrderRight;
 use Masstech\Opotopo\Orders\PlatformOrders;
 use Masstech\Opotopo\Platform;
@@ -16,7 +17,7 @@ use Throwable;
 
 final class OrderBlock
 {
-    public const SCRIPT = '/bitrix/js/'.Settings::MODULE.'/order.js';
+    public const SCRIPT = Installation::SCRIPTS.'/'.Settings::MODULE.'/order.js';
 
     private const BLOCK = Settings::PREFIX;
 

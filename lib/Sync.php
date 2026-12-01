@@ -20,7 +20,7 @@ final class Sync
 
     private const PERIOD = 3600;
 
-    private const SCHEDULED = '\\'.self::class.'::scheduled();';
+    public const SCHEDULED = '\\'.self::class.'::scheduled();';
 
     public const QUEUED = '\\'.self::class.'::queued();';
 
