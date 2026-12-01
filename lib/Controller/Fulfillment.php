@@ -7,6 +7,7 @@ use Bitrix\Main\Engine\UrlManager;
 use Bitrix\Main\Error;
 use Bitrix\Main\HttpResponse;
 use Masstech\Opotopo\Admin\OrderBlock;
+use Masstech\Opotopo\Orders\OrderRight;
 use Masstech\Opotopo\Platform;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\DispatchForm;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\InvalidPlace;
@@ -16,7 +17,13 @@ use Throwable;
 
 final class Fulfillment extends Controller
 {
+    private const DISPATCH = 'dispatch';
+
+    private const CANCEL = 'cancel';
+
     private const DOCUMENT = 'document';
+
+    private const PREFILTERS = '+prefilters';
 
     public static function documentUrl(int $orderId, string $type): string
     {
@@ -27,9 +34,13 @@ final class Fulfillment extends Controller
         ]);
     }
 
-    protected function getDefaultPreFilters(): array
+    public function configureActions(): array
     {
-        return [...parent::getDefaultPreFilters(), new SaleRight];
+        return [
+            self::DISPATCH => [self::PREFILTERS => [new OrderAccess(OrderRight::UPDATE)]],
+            self::CANCEL => [self::PREFILTERS => [new OrderAccess(OrderRight::CANCEL)]],
+            self::DOCUMENT => [self::PREFILTERS => [new OrderAccess(OrderRight::VIEW)]],
+        ];
     }
 
     /**

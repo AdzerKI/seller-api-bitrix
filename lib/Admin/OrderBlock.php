@@ -6,6 +6,7 @@ use Bitrix\Main\Localization\Loc;
 use Bitrix\Main\Type\DateTime;
 use Bitrix\Sale\Order;
 use Masstech\Opotopo\Controller\Fulfillment;
+use Masstech\Opotopo\Orders\OrderRight;
 use Masstech\Opotopo\Orders\PlatformOrders;
 use Masstech\Opotopo\Platform;
 use Masstech\Opotopo\Settings;
@@ -15,8 +16,6 @@ use Throwable;
 
 final class OrderBlock
 {
-    public const RIGHT = 'U';
-
     public const SCRIPT = '/bitrix/js/'.Settings::MODULE.'/order.js';
 
     private const BLOCK = Settings::PREFIX;
@@ -38,23 +37,16 @@ final class OrderBlock
     public static function blockset(array $args): ?array
     {
         $order = $args['ORDER'] ?? null;
-        if (! $order instanceof Order || ! self::allowed() || PlatformOrders::fulfillmentId((int) $order->getId()) === null) {
+        if (! $order instanceof Order || ! OrderRight::permits($order, OrderRight::VIEW) || PlatformOrders::fulfillmentId((int) $order->getId()) === null) {
             return null;
         }
 
         return [
             'BLOCKSET' => self::BLOCK,
             'getBlocksBrief' => static fn () => [self::BLOCK => ['TITLE' => self::text('title')]],
-            'getBlockContent' => static fn (string $code) => $code === self::BLOCK ? self::render((int) $order->getId()) : '',
+            'getBlockContent' => static fn (string $code) => $code === self::BLOCK ? self::render($order) : '',
             'getScripts' => static fn () => '<script src="'.self::SCRIPT.'"></script>',
         ];
-    }
-
-    public static function allowed(): bool
-    {
-        global $APPLICATION;
-
-        return $APPLICATION->GetGroupRight('sale') >= self::RIGHT;
     }
 
     /**
@@ -71,22 +63,27 @@ final class OrderBlock
         );
     }
 
-    private static function render(int $orderId): string
+    private static function render(Order $order): string
     {
+        $orderId = (int) $order->getId();
         $orders = Platform::orders();
         try {
             $fulfillment = $orders->fulfillment($orderId);
         } catch (Throwable $failure) {
             return '<p class="adm-info-message-red">'.htmlspecialcharsbx(self::text('read_failed', ['#ERROR#' => Problem::message($failure)])).'</p>';
         }
-        $available = $fulfillment['availableActions'];
+        $available = array_keys(array_filter([
+            self::DISPATCH => OrderRight::UPDATE,
+            self::CANCEL => OrderRight::CANCEL,
+        ], static fn (string $operation, string $action) => in_array($action, $fulfillment['availableActions'], true)
+            && OrderRight::permits($order, $operation), ARRAY_FILTER_USE_BOTH));
         $method = $fulfillment['method'];
         $html = '<div data-opotopo-order="'.$orderId.'">'
             .'<p><b>'.htmlspecialcharsbx(PlatformOrders::statusLabel($fulfillment['status'])).'</b> · '.htmlspecialcharsbx(PlatformOrders::method($method)).'</p>';
         if (isset($fulfillment['trackingNumber'])) {
             $html .= '<p>'.htmlspecialcharsbx(implode(' ', array_filter([$fulfillment['carrierName'] ?? null, $fulfillment['trackingNumber']]))).'</p>';
         }
-        if (in_array(self::DISPATCH, $available, true) && isset($fulfillment['dispatchDueAt'])) {
+        if (in_array(self::DISPATCH, $fulfillment['availableActions'], true) && isset($fulfillment['dispatchDueAt'])) {
             $html .= '<p>'.htmlspecialcharsbx(self::text('dispatch_due', [
                 '#DATE#' => DateTime::createFromTimestamp(strtotime($fulfillment['dispatchDueAt']))->toString(),
             ])).'</p>';
