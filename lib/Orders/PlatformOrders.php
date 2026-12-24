@@ -24,7 +24,15 @@ use Masstech\Opotopo\Sync;
 use Masstech\Opotopo\Sync\TableItemStore;
 use Masstech\Opotopo\Tables\OrderTable;
 use Masstech\Opotopo\Tables\PurchaseTable;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\LogisticsApi;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\CancelFulfillmentRequestDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\CarrierPointResponseDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\DispatchFulfillmentRequestDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\FulfillmentResponseDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\HandOverFulfillmentRequestDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\OrderApi;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Currency;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\DispatchForm;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\SellerApiClient;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\FulfillmentStatusChanged;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\PurchaseCreated;
@@ -39,7 +47,7 @@ final class PlatformOrders
 
     private const LOCK_WAIT = 10;
 
-    private const OWN_DELIVERY = 'COURIER';
+    private const PENDING = 'PENDING';
 
     private const RECEIVED = 'RECEIVED';
 
@@ -55,11 +63,15 @@ final class PlatformOrders
 
     private const NAME_SEPARATOR = ' — ';
 
+    private readonly OrderApi $api;
+
     public function __construct(
         private readonly SellerApiClient $client,
         private readonly TableItemStore $items,
         private readonly ProductCatalog $catalog,
-    ) {}
+    ) {
+        $this->api = new OrderApi($client);
+    }
 
     public function __invoke(object $event): void
     {
@@ -87,29 +99,43 @@ final class PlatformOrders
         return OrderTable::getByPrimary($orderId, ['select' => ['FULFILLMENT_ID']])->fetch()['FULFILLMENT_ID'] ?? null;
     }
 
-    public function fulfillment(int $orderId): array
+    public function fulfillment(int $orderId): FulfillmentResponseDto
     {
-        return $this->client->fulfillment(self::platformId($orderId));
+        return $this->api->fulfillmentGetById(self::platformId($orderId));
     }
 
+    /**
+     * @return list<CarrierPointResponseDto>
+     */
     public function dropOffPoints(int $orderId): array
     {
-        return $this->client->dropOffPoints(self::platformId($orderId));
+        return $this->api->fulfillmentDropOffPoints(self::platformId($orderId));
     }
 
-    public function dispatch(int $orderId, array $request): string
+    public function dispatch(int $orderId, DispatchFulfillmentRequestDto $request): string
     {
-        return $this->apply($orderId, $this->client->dispatch(self::platformId($orderId), $request)['status']);
+        return $this->apply($orderId, $this->api->fulfillmentDispatch(self::platformId($orderId), $request)->status);
+    }
+
+    public function handOver(int $orderId, string $pickupCode): string
+    {
+        return $this->apply($orderId, $this->api->fulfillmentHandOver(
+            self::platformId($orderId),
+            new HandOverFulfillmentRequestDto(['pickupCode' => $pickupCode]),
+        )->status);
     }
 
     public function cancel(int $orderId, ?string $reason): string
     {
-        return $this->apply($orderId, $this->client->cancel(self::platformId($orderId), $reason)['status']);
+        return $this->apply($orderId, $this->api->fulfillmentCancel(
+            self::platformId($orderId),
+            new CancelFulfillmentRequestDto(['reason' => $reason]),
+        )->status);
     }
 
     public function document(string $shipmentId, string $type): StreamInterface
     {
-        return $this->client->shipmentDocument($shipmentId, $type);
+        return (new LogisticsApi($this->client))->document($shipmentId, $type);
     }
 
     private static function platformId(int $orderId): string
@@ -127,16 +153,23 @@ final class PlatformOrders
             throw new RuntimeException('Fulfillment '.$event->fulfillmentId.' is locked');
         }
         try {
-            if (self::orderId($event->fulfillmentId) === null) {
-                $this->create($this->client->fulfillment($event->fulfillmentId));
+            // OTO-CLI-0168
+            $fulfillment = $this->api->fulfillmentGetById($event->fulfillmentId);
+            $orderId = self::orderId($event->fulfillmentId) ?? $this->create($fulfillment);
+            if ($orderId !== null) {
+                $this->apply($orderId, $fulfillment->status);
             }
         } finally {
             $connection->unlock(self::LOCK.$event->fulfillmentId);
         }
     }
 
-    private function create(array $fulfillment): void
+    private function create(FulfillmentResponseDto $fulfillment): ?int
     {
+        $lines = array_filter($fulfillment['items'], static fn (array $line) => ! isset($line['revokedAt']));
+        if ($lines === []) {
+            return null;
+        }
         $siteId = Settings::get(Settings::SITE);
         $buyerId = Settings::id(Settings::BUYER);
         $order = Order::create($siteId, $buyerId, Currency::PLATFORM);
@@ -145,7 +178,7 @@ final class PlatformOrders
         $basket = Basket::create($siteId);
         $basket->setFUserId(Fuser::getIdByUserId($buyerId));
         $purchases = [];
-        foreach ($fulfillment['items'] as $line) {
+        foreach ($lines as $line) {
             $purchases[$line['id']] = $this->line($basket, $line);
         }
         self::check($order->setBasket($basket));
@@ -157,7 +190,7 @@ final class PlatformOrders
             );
             self::check($shipment->getShipmentItemCollection()->createItem($item)->setQuantity($item->getQuantity()));
         }
-        $deliveryPrice = $fulfillment['method'] === self::OWN_DELIVERY ? (float) ($fulfillment['deliveryPrice'] ?? 0) : 0.0;
+        $deliveryPrice = $fulfillment['method'] === DispatchForm::OWN_DELIVERY ? (float) ($fulfillment['deliveryPrice'] ?? 0) : 0.0;
         foreach ($shipments as $shipment) {
             self::check($shipment->setField('DELIVERY_NAME', $fulfillment['tariffCarrierName'] ?? self::method($fulfillment['method'])));
         }
@@ -176,7 +209,7 @@ final class PlatformOrders
         $connection->startTransaction();
         try {
             self::check($order->save());
-            self::check(OrderTable::add(['ORDER_ID' => $order->getId(), 'FULFILLMENT_ID' => $fulfillment['id'], 'STATUS' => $fulfillment['status']]));
+            self::check(OrderTable::add(['ORDER_ID' => $order->getId(), 'FULFILLMENT_ID' => $fulfillment['id'], 'STATUS' => self::PENDING]));
             foreach ($purchases as $purchaseId => $item) {
                 self::check(PurchaseTable::add(['PURCHASE_ID' => $purchaseId, 'ORDER_ID' => $order->getId(), 'BASKET_ID' => $item->getId()]));
             }
@@ -186,6 +219,8 @@ final class PlatformOrders
 
             throw $failure;
         }
+
+        return (int) $order->getId();
     }
 
     private function line(Basket $basket, array $line): BasketItem
@@ -229,7 +264,7 @@ final class PlatformOrders
         return (int) $record->key();
     }
 
-    private function receiver(Order $order, array $fulfillment): void
+    private function receiver(Order $order, FulfillmentResponseDto $fulfillment): void
     {
         $properties = $order->getPropertyCollection();
         foreach ([
@@ -278,7 +313,7 @@ final class PlatformOrders
     {
         $orderId = self::orderId($event->fulfillmentId);
         if ($orderId !== null) {
-            $this->apply($orderId, $event->status);
+            $this->apply($orderId, $this->fulfillment($orderId)->status);
         }
     }
 

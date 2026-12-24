@@ -54,7 +54,7 @@ final class Page
             $this->offers = CCatalogSku::getOffersList(
                 $skus,
                 $scope->iblockId,
-                ['ACTIVE' => self::ACTIVE],
+                ['ACTIVE' => self::ACTIVE, 'ACTIVE_DATE' => self::ACTIVE],
                 ['ID', 'NAME', 'DETAIL_PICTURE'],
                 ['ID' => $scope->offerTreeIds],
                 self::PROPERTY_OPTIONS,

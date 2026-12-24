@@ -1,7 +1,7 @@
 <?php
 
-$MESS['MASSTECH_OPOTOPO_BLOCK_TITLE'] = 'ОПОТОПО';
-$MESS['MASSTECH_OPOTOPO_BLOCK_READ_FAILED'] = 'Заказ ОПОТОПО не прочитан: #ERROR#';
+$MESS['MASSTECH_OPOTOPO_BLOCK_TITLE'] = 'Опотопо';
+$MESS['MASSTECH_OPOTOPO_BLOCK_READ_FAILED'] = 'Заказ Опотопо не прочитан: #ERROR#';
 $MESS['MASSTECH_OPOTOPO_BLOCK_DISPATCH_DUE'] = 'Передать до #DATE#';
 $MESS['MASSTECH_OPOTOPO_BLOCK_DOCUMENT_LABEL'] = 'Ярлык';
 $MESS['MASSTECH_OPOTOPO_BLOCK_DOCUMENT_WAYBILL'] = 'Накладная';
@@ -9,8 +9,11 @@ $MESS['MASSTECH_OPOTOPO_BLOCK_DOCUMENT_MISSING'] = 'У заказа нет та�
 $MESS['MASSTECH_OPOTOPO_BLOCK_DISPATCH_OWN'] = 'Передать в доставку';
 $MESS['MASSTECH_OPOTOPO_BLOCK_DISPATCH_PICKUP'] = 'Готов к самовывозу';
 $MESS['MASSTECH_OPOTOPO_BLOCK_DISPATCH_CARRIER'] = 'Отправить службой доставки';
+$MESS['MASSTECH_OPOTOPO_BLOCK_PICKUP_CODE'] = 'Код покупателя';
+$MESS['MASSTECH_OPOTOPO_BLOCK_HAND_OVER'] = 'Выдать по коду';
+$MESS['MASSTECH_OPOTOPO_BLOCK_HAND_OVER_NOTE'] = 'Отдавайте товар после того, как код принят: в этот момент списывается оплата.';
 $MESS['MASSTECH_OPOTOPO_BLOCK_CANCEL_REASON'] = 'Причина отмены';
-$MESS['MASSTECH_OPOTOPO_BLOCK_CANCEL'] = 'Отменить заказ на ОПОТОПО';
+$MESS['MASSTECH_OPOTOPO_BLOCK_CANCEL'] = 'Отменить заказ на Опотопо';
 $MESS['MASSTECH_OPOTOPO_BLOCK_CARRIER_NAME'] = 'Служба доставки';
 $MESS['MASSTECH_OPOTOPO_BLOCK_TRACKING_NUMBER'] = 'Трек-номер';
 $MESS['MASSTECH_OPOTOPO_BLOCK_TRACKING_URL'] = 'Адрес отслеживания';
@@ -26,5 +29,5 @@ $MESS['MASSTECH_OPOTOPO_BLOCK_PLACES_HINT'] = 'Без мест каждая ед
 $MESS['MASSTECH_OPOTOPO_BLOCK_ADD_PLACE'] = 'Добавить место';
 $MESS['MASSTECH_OPOTOPO_BLOCK_PLACE_INCOMPLETE'] = 'Место #NUMBER#: укажите вес и все три габарита.';
 $MESS['MASSTECH_OPOTOPO_BLOCK_TRACKING_MISSING'] = 'Укажите трек-номер.';
-$MESS['MASSTECH_OPOTOPO_BLOCK_REFUSED'] = 'ОПОТОПО отклонила действие: #ERROR#';
+$MESS['MASSTECH_OPOTOPO_BLOCK_REFUSED'] = 'Опотопо отклонила действие: #ERROR#';
 $MESS['MASSTECH_OPOTOPO_BLOCK_ACCESS_DENIED'] = 'Недостаточно прав на заказы магазина.';

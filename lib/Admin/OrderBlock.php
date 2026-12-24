@@ -11,6 +11,8 @@ use Masstech\Opotopo\Orders\OrderRight;
 use Masstech\Opotopo\Orders\PlatformOrders;
 use Masstech\Opotopo\Platform;
 use Masstech\Opotopo\Settings;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\DispatchFulfillmentRequestDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\FulfillmentResponseDto;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\DispatchForm;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Problem;
 use Throwable;
@@ -22,6 +24,8 @@ final class OrderBlock
     private const BLOCK = Settings::PREFIX;
 
     private const DISPATCH = 'DISPATCH';
+
+    private const HAND_OVER = 'HAND_OVER';
 
     private const CANCEL = 'CANCEL';
 
@@ -53,7 +57,7 @@ final class OrderBlock
     /**
      * @param  array<string, mixed>  $fields
      */
-    public static function request(array $fulfillment, array $fields): array
+    public static function request(FulfillmentResponseDto $fulfillment, array $fields): DispatchFulfillmentRequestDto
     {
         return DispatchForm::request(
             $fulfillment,
@@ -75,6 +79,7 @@ final class OrderBlock
         }
         $available = array_keys(array_filter([
             self::DISPATCH => OrderRight::UPDATE,
+            self::HAND_OVER => OrderRight::UPDATE,
             self::CANCEL => OrderRight::CANCEL,
         ], static fn (string $operation, string $action) => in_array($action, $fulfillment['availableActions'], true)
             && OrderRight::permits($order, $operation), ARRAY_FILTER_USE_BOTH));
@@ -109,6 +114,12 @@ final class OrderBlock
                     default => 'dispatch_carrier',
                 })).'</button></p>';
         }
+        if (in_array(self::HAND_OVER, $available, true)) {
+            $html .= '<p><label>'.htmlspecialcharsbx(self::text('pickup_code')).'<br>'
+                .'<input type="text" inputmode="numeric" autocomplete="off" size="12" name="pickupCode"></label></p>'
+                .'<p>'.htmlspecialcharsbx(self::text('hand_over_note')).'</p>'
+                .'<p><button type="button" class="adm-btn adm-btn-save" data-opotopo-action="handOver">'.htmlspecialcharsbx(self::text('hand_over')).'</button></p>';
+        }
         if (in_array(self::CANCEL, $available, true)) {
             $html .= '<p><label>'.htmlspecialcharsbx(self::text('cancel_reason')).'<br>'
                 .'<textarea name="reason" rows="2" cols="60"></textarea></label></p>'
@@ -133,7 +144,7 @@ final class OrderBlock
         return $html;
     }
 
-    private static function carrier(PlatformOrders $orders, int $orderId, array $fulfillment): string
+    private static function carrier(PlatformOrders $orders, int $orderId, FulfillmentResponseDto $fulfillment): string
     {
         $html = '';
         try {

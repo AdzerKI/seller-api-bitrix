@@ -1,6 +1,6 @@
 <?php
 
-$MESS['MASSTECH_OPOTOPO_ORDER_NUMBER'] = 'Заказ ОПОТОПО #ID#';
+$MESS['MASSTECH_OPOTOPO_ORDER_NUMBER'] = 'Заказ Опотопо #ID#';
 $MESS['MASSTECH_OPOTOPO_METHOD_COURIER'] = 'Доставка продавца';
 $MESS['MASSTECH_OPOTOPO_METHOD_SELLER_PICKUP'] = 'Самовывоз';
 $MESS['MASSTECH_OPOTOPO_METHOD_CARRIER_DELIVERY'] = 'Доставка службой до адреса';

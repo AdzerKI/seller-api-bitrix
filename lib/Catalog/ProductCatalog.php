@@ -8,6 +8,7 @@ use Bitrix\Iblock\ElementTable;
 use Bitrix\Iblock\Model\PropertyFeature;
 use Bitrix\Iblock\PropertyTable;
 use Bitrix\Iblock\SectionTable;
+use Bitrix\Main\Type\DateTime;
 use Masstech\Opotopo\Settings;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Catalog\CatalogSource;
 
@@ -55,9 +56,16 @@ final class ProductCatalog implements CatalogSource
             return;
         }
         $scope = $this->scope($iblockId);
+        $now = new DateTime;
+        $active = [
+            '=IBLOCK_ID' => $iblockId,
+            '=ACTIVE' => self::ACTIVE,
+            ['LOGIC' => 'OR', ['=ACTIVE_FROM' => null], ['<=ACTIVE_FROM' => $now]],
+            ['LOGIC' => 'OR', ['=ACTIVE_TO' => null], ['>=ACTIVE_TO' => $now]],
+        ];
         $after = 0;
         do {
-            $elements = $this->elements(['=IBLOCK_ID' => $iblockId, '=ACTIVE' => self::ACTIVE, '>ID' => $after], self::PAGE);
+            $elements = $this->elements($active + ['>ID' => $after], self::PAGE);
             $after = (int) array_key_last($elements);
             $page = new Page($scope, $elements);
             foreach ($page->products() as $id) {

@@ -19,6 +19,8 @@ final class Fulfillment extends Controller
 {
     private const DISPATCH = 'dispatch';
 
+    private const HAND_OVER = 'handOver';
+
     private const CANCEL = 'cancel';
 
     private const DOCUMENT = 'document';
@@ -38,6 +40,7 @@ final class Fulfillment extends Controller
     {
         return [
             self::DISPATCH => [self::PREFILTERS => [new OrderAccess(OrderRight::UPDATE)]],
+            self::HAND_OVER => [self::PREFILTERS => [new OrderAccess(OrderRight::UPDATE)]],
             self::CANCEL => [self::PREFILTERS => [new OrderAccess(OrderRight::CANCEL)]],
             self::DOCUMENT => [self::PREFILTERS => [new OrderAccess(OrderRight::VIEW)]],
         ];
@@ -53,6 +56,11 @@ final class Fulfillment extends Controller
 
             return $orders->dispatch($orderId, OrderBlock::request($orders->fulfillment($orderId), $fields));
         }, $orderId);
+    }
+
+    public function handOverAction(int $orderId, string $pickupCode = ''): ?array
+    {
+        return $this->act(static fn (int $orderId) => Platform::orders()->handOver($orderId, trim($pickupCode)), $orderId);
     }
 
     public function cancelAction(int $orderId, string $reason = ''): ?array
