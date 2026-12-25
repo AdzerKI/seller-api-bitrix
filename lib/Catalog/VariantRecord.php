@@ -11,6 +11,12 @@ final class VariantRecord implements ItemRecord
 
     public const PRICE = 'price';
 
+    public const QUANTITY = 'quantity';
+
+    public const STOCK_TRACKED = 'stock_tracked';
+
+    public const ATTRIBUTES = 'attributes';
+
     public const IMAGE = 'image';
 
     private const VALUE_SEPARATOR = ', ';
@@ -36,6 +42,9 @@ final class VariantRecord implements ItemRecord
         return match ($path) {
             self::NAME => $this->name(),
             self::PRICE => $this->price,
+            self::QUANTITY => $this->quantity(),
+            self::STOCK_TRACKED => $this->quantity() === null ? false : null,
+            self::ATTRIBUTES => $this->attributes(),
             self::IMAGE => $this->page->media($this->offer['DETAIL_PICTURE']),
             default => null,
         };
@@ -46,13 +55,32 @@ final class VariantRecord implements ItemRecord
         return Media::file((string) $entry);
     }
 
+    private function quantity(): ?float
+    {
+        return ProductRecord::available($this->page->product($this->id()));
+    }
+
     private function name(): string
     {
-        $values = [];
+        $attributes = $this->attributes();
+
+        return $attributes === [] ? $this->offer['NAME'] : implode(self::VALUE_SEPARATOR, $attributes);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function attributes(): array
+    {
+        $attributes = [];
         foreach ($this->page->scope->offerTreeIds as $propertyId) {
-            array_push($values, ...Values::texts($this->offer, $this->offer['PROPERTIES'][$propertyId] ?? null));
+            $property = $this->offer['PROPERTIES'][$propertyId] ?? null;
+            $texts = Values::texts($this->offer, $property);
+            if ($texts !== []) {
+                $attributes[$property['NAME']] = implode(self::VALUE_SEPARATOR, $texts);
+            }
         }
 
-        return $values === [] ? $this->offer['NAME'] : implode(self::VALUE_SEPARATOR, $values);
+        return $attributes;
     }
 }

@@ -28,6 +28,8 @@ final class ProductCatalog implements CatalogSource
                 'description' => ProductRecord::DESCRIPTION,
                 'price' => ProductRecord::PRICE,
                 'quantity' => ProductRecord::QUANTITY,
+                'quantityAt' => ProductRecord::QUANTITY_AT,
+                'stockTracked' => ProductRecord::STOCK_TRACKED,
                 'unit' => ProductRecord::UNIT,
                 'barcode' => ProductRecord::BARCODE,
                 'brand' => ProductRecord::BRAND,
@@ -38,6 +40,9 @@ final class ProductCatalog implements CatalogSource
                 'each' => ProductRecord::VARIANTS,
                 'name' => VariantRecord::NAME,
                 'price' => VariantRecord::PRICE,
+                'quantity' => VariantRecord::QUANTITY,
+                'stock_tracked' => VariantRecord::STOCK_TRACKED,
+                'attributes' => VariantRecord::ATTRIBUTES,
                 'image' => VariantRecord::IMAGE,
             ],
             'parcel' => [
@@ -46,6 +51,7 @@ final class ProductCatalog implements CatalogSource
                 'width' => ProductRecord::WIDTH,
                 'height' => ProductRecord::HEIGHT,
             ],
+            'product_card' => ['code' => ProductRecord::PRODUCT_CODE],
         ];
     }
 
@@ -115,6 +121,7 @@ final class ProductCatalog implements CatalogSource
             Settings::SKU_PROPERTY => Settings::get(Settings::SKU_PROPERTY),
             Settings::BRAND_PROPERTY => Settings::get(Settings::BRAND_PROPERTY),
             Settings::GALLERY_PROPERTY => Settings::get(Settings::GALLERY_PROPERTY),
+            Settings::PRODUCT_CODE_PROPERTY => Settings::get(Settings::PRODUCT_CODE_PROPERTY),
         ]);
         $sections = [];
         $rows = SectionTable::getList([
@@ -141,6 +148,7 @@ final class ProductCatalog implements CatalogSource
             $own[Settings::SKU_PROPERTY] ?? null,
             $own[Settings::BRAND_PROPERTY] ?? null,
             $own[Settings::GALLERY_PROPERTY] ?? null,
+            $own[Settings::PRODUCT_CODE_PROPERTY] ?? null,
             array_values(array_diff(
                 array_map('intval', PropertyFeature::getDetailPageShowPropertyCodes($iblockId) ?? []),
                 array_values($own),

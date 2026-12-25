@@ -8,6 +8,8 @@ use Bitrix\Catalog\StoreBarcodeTable;
 use CCatalogSku;
 use CCurrencyRates;
 use CIBlockElement;
+use DateTimeImmutable;
+use DateTimeInterface;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Currency;
 
 final class Page
@@ -17,6 +19,8 @@ final class Page
     private const ACTIVE = 'Y';
 
     private const PROPERTY_OPTIONS = ['USE_PROPERTY_ID' => 'Y'];
+
+    public readonly DateTimeInterface $readAt;
 
     /** @var array<int, array<string, mixed>> */
     private array $products = [];
@@ -41,6 +45,7 @@ final class Page
      */
     public function __construct(public readonly Scope $scope, private readonly array $elements)
     {
+        $this->readAt = new DateTimeImmutable;
         if ($elements === []) {
             return;
         }

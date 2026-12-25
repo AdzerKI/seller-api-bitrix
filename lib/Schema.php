@@ -40,6 +40,8 @@ final class Schema
         foreach (self::INDEXES as $table => $indexes) {
             $name = $table::getTableName();
             if ($connection->isTableExists($name)) {
+                self::addColumns($connection, $table);
+
                 continue;
             }
             $table::getEntity()->createDbTable();
@@ -47,6 +49,28 @@ final class Schema
                 $connection->createIndex($name, $name.'_'.$index, $columns, null, $type);
             }
         }
+    }
+
+    /**
+     * @param  class-string<DataManager>  $table
+     */
+    private static function addColumns(Connection $connection, string $table): void
+    {
+        $name = $table::getTableName();
+        $helper = $connection->getSqlHelper();
+        $existing = $connection->getTableFields($name);
+        foreach ($table::getEntity()->getScalarFields() as $field) {
+            if (! isset($existing[$field->getColumnName()])) {
+                $connection->queryExecute(sprintf(
+                    'ALTER TABLE %s ADD %s %s %s',
+                    $helper->quote($name),
+                    $helper->quote($field->getColumnName()),
+                    $helper->getColumnTypeByField($field),
+                    $field->isNullable() ? 'NULL' : 'NOT NULL',
+                ));
+            }
+        }
+        $connection->clearCaches();
     }
 
     public static function drop(): void

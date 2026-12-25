@@ -18,6 +18,10 @@ final class ProductRecord implements ItemRecord
 
     public const QUANTITY = 'quantity';
 
+    public const QUANTITY_AT = 'quantity_at';
+
+    public const STOCK_TRACKED = 'stock_tracked';
+
     public const UNIT = 'unit';
 
     public const BARCODE = 'barcode';
@@ -41,6 +45,8 @@ final class ProductRecord implements ItemRecord
     public const WIDTH = 'width';
 
     public const HEIGHT = 'height';
+
+    public const PRODUCT_CODE = 'product_code';
 
     private const GRAMS = 1;
 
@@ -73,6 +79,8 @@ final class ProductRecord implements ItemRecord
                 ?: Values::text($element['PREVIEW_TEXT'], $element['PREVIEW_TEXT_TYPE']),
             self::PRICE => $this->sku() ? $this->lowestPrice() : $this->page->price($this->id),
             self::QUANTITY => $this->quantity(),
+            self::QUANTITY_AT => $this->page->readAt,
+            self::STOCK_TRACKED => $this->quantity() === null ? false : null,
             self::UNIT => $this->unit(),
             self::BARCODE => $this->page->barcode($this->id),
             self::BRAND => $this->texts($scope->brandId)[0] ?? null,
@@ -88,6 +96,7 @@ final class ProductRecord implements ItemRecord
             self::LENGTH => $this->size('LENGTH', self::MILLIMETERS_IN_CENTIMETER),
             self::WIDTH => $this->size('WIDTH', self::MILLIMETERS_IN_CENTIMETER),
             self::HEIGHT => $this->size('HEIGHT', self::MILLIMETERS_IN_CENTIMETER),
+            self::PRODUCT_CODE => $this->texts($scope->productCodeId)[0] ?? null,
             default => null,
         };
     }
@@ -116,13 +125,22 @@ final class ProductRecord implements ItemRecord
             : [$this->page->product($this->id)];
         $total = 0.0;
         foreach ($products as $product) {
-            if ($product['QUANTITY_TRACE'] !== self::TRACED) {
+            $quantity = self::available($product);
+            if ($quantity === null) {
                 return null;
             }
-            $total += max(0.0, (float) $product['QUANTITY']);
+            $total += $quantity;
         }
 
         return $total;
+    }
+
+    /**
+     * @param  array<string, mixed>  $product
+     */
+    public static function available(array $product): ?float
+    {
+        return $product['QUANTITY_TRACE'] === self::TRACED ? max(0.0, (float) $product['QUANTITY']) : null;
     }
 
     private function unit(): ?string

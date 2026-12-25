@@ -62,6 +62,7 @@ $tabs = [
         Settings::SKU_PROPERTY => ['select', '', $properties],
         Settings::BRAND_PROPERTY => ['select', '', $properties],
         Settings::GALLERY_PROPERTY => ['select', '', $properties],
+        Settings::PRODUCT_CODE_PROPERTY => ['select', '', $properties],
         Settings::PRICE_TYPE => ['select', '', $choices(GroupTable::getList([
             'select' => ['ID', 'NAME'],
             'order' => ['SORT' => 'ASC'],
@@ -109,11 +110,19 @@ if ($request->isPost() && $request->getPost('sync') !== null && check_bitrix_ses
 }
 
 $report = Settings::report();
-$failures = (new TableItemStore)->failures(Sync::CATALOG);
-$names = $failures === [] ? [] : array_column(ElementTable::getList([
+$issues = (new TableItemStore)->issues(Sync::CATALOG);
+$names = $issues === [] ? [] : array_column(ElementTable::getList([
     'select' => ['ID', 'NAME'],
-    'filter' => ['@ID' => array_map('intval', array_column($failures, 'MODEL_KEY'))],
+    'filter' => ['@ID' => array_map('intval', array_column($issues, 'MODEL_KEY'))],
 ])->fetchAll(), 'NAME', 'ID');
+$remarks = static fn (array $remarks): string => implode(' ', array_filter([
+    isset($remarks['unknownBrand']) ? Settings::message('remark_brand', ['#BRAND#' => $remarks['unknownBrand']]) : null,
+    isset($remarks['unknownAttributes']) ? Settings::message('remark_attributes', ['#ATTRIBUTES#' => implode(', ', $remarks['unknownAttributes'])]) : null,
+]));
+$tables = array_filter([
+    'issues_rejected' => array_filter($issues, static fn (array $issue): bool => $issue['ERROR'] !== null),
+    'issues_remarks' => array_filter($issues, static fn (array $issue): bool => $issue['ERROR'] === null),
+]);
 
 $control = new CAdminTabControl(Settings::PREFIX, array_map(
     static fn (string $tab): array => ['DIV' => $tab, 'TAB' => Settings::message('TAB_'.$tab)],
@@ -181,29 +190,28 @@ if ($report === null) {
         <input type="submit" name="sync" value="<?= Settings::message('sync_now') ?>">
     </form>
 <?php } ?>
-<?php if ($failures !== []) { ?>
+<?php foreach ($tables as $title => $rows) { ?>
+    <h3><?= Settings::message($title) ?></h3>
     <table class="adm-list-table">
         <tr class="adm-list-table-header">
-            <td class="adm-list-table-cell"><?= Settings::message('failure_product') ?></td>
-            <td class="adm-list-table-cell"><?= Settings::message('failure_sku') ?></td>
-            <td class="adm-list-table-cell"><?= Settings::message('failure_error') ?></td>
-            <td class="adm-list-table-cell"><?= Settings::message('failure_details') ?></td>
+            <td class="adm-list-table-cell"><?= Settings::message('issue_product') ?></td>
+            <td class="adm-list-table-cell"><?= Settings::message('issue_sku') ?></td>
+            <td class="adm-list-table-cell"><?= Settings::message('issue_reason') ?></td>
         </tr>
-        <?php foreach ($failures as $failure) {
-            $id = (int) $failure['MODEL_KEY'];
-            $details = $failure['ERROR_DETAILS'] === null ? null : json_decode($failure['ERROR_DETAILS'], true);
+        <?php foreach ($rows as $row) {
+            $id = (int) $row['MODEL_KEY'];
+            $reason = $row['ERROR'] === null ? $remarks($row['REMARKS']) : Problem::reason($row['ERROR'], $row['ERROR_TEXT'], $row['ERROR_DETAILS']);
             ?>
             <tr class="adm-list-table-row">
                 <td class="adm-list-table-cell">
                     <?php if (isset($names[$id])) { ?>
                         <a href="<?= htmlspecialcharsbx(CIBlock::GetAdminElementEditLink($iblockId, $id)) ?>"><?= htmlspecialcharsbx($names[$id]) ?></a>
                     <?php } else { ?>
-                        <?= htmlspecialcharsbx($failure['MODEL_KEY']) ?>
+                        <?= htmlspecialcharsbx($row['MODEL_KEY']) ?>
                     <?php } ?>
                 </td>
-                <td class="adm-list-table-cell"><?= htmlspecialcharsbx($failure['SKU']) ?></td>
-                <td class="adm-list-table-cell"><code><?= htmlspecialcharsbx($failure['ERROR']) ?></code></td>
-                <td class="adm-list-table-cell"><?= htmlspecialcharsbx(is_array($details) ? Problem::details($details) : '') ?></td>
+                <td class="adm-list-table-cell"><?= htmlspecialcharsbx($row['SKU']) ?></td>
+                <td class="adm-list-table-cell"><?= htmlspecialcharsbx($reason) ?></td>
             </tr>
         <?php } ?>
     </table>

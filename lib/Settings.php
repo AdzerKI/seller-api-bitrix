@@ -4,6 +4,7 @@ namespace Masstech\Opotopo;
 
 use Bitrix\Main\Config\Option;
 use Bitrix\Main\Localization\Loc;
+use Bitrix\Main\SiteTable;
 use CCatalogSku;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\ClientConfig;
 
@@ -30,6 +31,8 @@ final class Settings
     public const BRAND_PROPERTY = 'brand_property';
 
     public const GALLERY_PROPERTY = 'gallery_property';
+
+    public const PRODUCT_CODE_PROPERTY = 'product_code_property';
 
     public const PRICE_TYPE = 'price_type';
 
@@ -61,6 +64,7 @@ final class Settings
             self::get(self::KEY),
             $organization === '' ? null : $organization,
             self::get(self::PUBLISH, self::YES) === self::YES,
+            language: SiteTable::getRow(['select' => ['LANGUAGE_ID'], 'filter' => ['=DEF' => self::YES]])['LANGUAGE_ID'] ?? null,
         );
     }
 

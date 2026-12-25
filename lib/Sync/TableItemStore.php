@@ -31,8 +31,10 @@ final class TableItemStore implements ItemStore
                     $row['ADVERTISEMENT_ID'],
                     $row['FINGERPRINT'],
                     $row['ERROR'],
-                    $row['ERROR_DETAILS'] === null ? null : json_decode($row['ERROR_DETAILS'], true, flags: JSON_THROW_ON_ERROR),
+                    self::decoded($row['ERROR_DETAILS']),
                     $row['SYNCED_AT'] instanceof DateTime ? new DateTimeImmutable('@'.$row['SYNCED_AT']->getTimestamp()) : null,
+                    $row['ERROR_TEXT'],
+                    self::decoded($row['REMARKS']),
                 );
             }
         } while (count($rows) === self::PAGE);
@@ -47,8 +49,10 @@ final class TableItemStore implements ItemStore
             'ADVERTISEMENT_ID' => $state->advertisementId,
             'FINGERPRINT' => $state->fingerprint,
             'ERROR' => $state->error,
-            'ERROR_DETAILS' => $state->errorDetails === null ? null : json_encode($state->errorDetails, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'ERROR_DETAILS' => self::encoded($state->errorDetails),
             'SYNCED_AT' => $state->syncedAt === null ? null : DateTime::createFromTimestamp($state->syncedAt->getTimestamp()),
+            'ERROR_TEXT' => $state->errorText,
+            'REMARKS' => self::encoded($state->remarks),
         ]);
     }
 
@@ -68,15 +72,28 @@ final class TableItemStore implements ItemStore
     }
 
     /**
-     * @return list<array{MODEL_KEY: string, SKU: string, ERROR: string, ERROR_DETAILS: ?string}>
+     * @return list<array{MODEL_KEY: string, SKU: string, ERROR: ?string, ERROR_DETAILS: ?array, ERROR_TEXT: ?string, REMARKS: ?array}>
      */
-    public function failures(string $catalog): array
+    public function issues(string $catalog): array
     {
-        return ItemTable::getList([
-            'select' => ['MODEL_KEY', 'SKU', 'ERROR', 'ERROR_DETAILS'],
-            'filter' => ['=CATALOG' => $catalog, '!==ERROR' => null],
-            'order' => ['ID' => 'ASC'],
-            'limit' => self::LISTED_FAILURES,
-        ])->fetchAll();
+        return array_map(
+            static fn (array $row) => ['ERROR_DETAILS' => self::decoded($row['ERROR_DETAILS']), 'REMARKS' => self::decoded($row['REMARKS'])] + $row,
+            ItemTable::getList([
+                'select' => ['MODEL_KEY', 'SKU', 'ERROR', 'ERROR_DETAILS', 'ERROR_TEXT', 'REMARKS'],
+                'filter' => ['=CATALOG' => $catalog, ['LOGIC' => 'OR', ['!==ERROR' => null], ['!==REMARKS' => null]]],
+                'order' => ['ERROR' => 'DESC', 'ID' => 'ASC'],
+                'limit' => self::LISTED_FAILURES,
+            ])->fetchAll(),
+        );
+    }
+
+    private static function encoded(?array $value): ?string
+    {
+        return $value === null ? null : json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+    }
+
+    private static function decoded(?string $value): ?array
+    {
+        return $value === null ? null : json_decode($value, true, flags: JSON_THROW_ON_ERROR);
     }
 }

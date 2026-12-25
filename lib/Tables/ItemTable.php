@@ -30,6 +30,8 @@ final class ItemTable extends DataManager
             (new StringField('ERROR'))->configureNullable()->configureSize(64),
             (new TextField('ERROR_DETAILS'))->configureNullable(),
             (new DatetimeField('SYNCED_AT'))->configureNullable(),
+            (new TextField('ERROR_TEXT'))->configureNullable(),
+            (new TextField('REMARKS'))->configureNullable(),
         ];
     }
 }

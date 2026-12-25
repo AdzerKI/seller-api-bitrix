@@ -5,7 +5,6 @@ namespace Masstech\Opotopo\Orders;
 use Bitrix\Catalog\Product\CatalogProvider;
 use Bitrix\Main\Application;
 use Bitrix\Main\Localization\Loc;
-use Bitrix\Main\Result;
 use Bitrix\Sale\Basket;
 use Bitrix\Sale\BasketItem;
 use Bitrix\Sale\Delivery\Services\EmptyDeliveryService;
@@ -13,9 +12,7 @@ use Bitrix\Sale\Delivery\Services\Manager as DeliveryManager;
 use Bitrix\Sale\Fuser;
 use Bitrix\Sale\Order;
 use Bitrix\Sale\OrderStatus;
-use Bitrix\Sale\Payment;
 use Bitrix\Sale\PaySystem\Manager as PaySystemManager;
-use Bitrix\Sale\Shipment;
 use Masstech\Opotopo\Catalog\ProductCatalog;
 use Masstech\Opotopo\Catalog\ProductRecord;
 use Masstech\Opotopo\Catalog\VariantRecord;
@@ -37,12 +34,14 @@ use Masstech\Opotopo\Vendor\Opotopo\SellerApi\SellerApiClient;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\FulfillmentStatusChanged;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\PurchaseCreated;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\PurchaseRevoked;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\ReturnStatusChanged;
 use Psr\Http\Message\StreamInterface;
 use RuntimeException;
-use Throwable;
 
 final class PlatformOrders
 {
+    use SavesOrders;
+
     private const LOCK = Settings::PREFIX.'_fulfillment_';
 
     private const LOCK_WAIT = 10;
@@ -54,10 +53,6 @@ final class PlatformOrders
     private const CANCELLED = 'CANCELLED';
 
     private const PROVIDER_MODULE = 'catalog';
-
-    private const YES = 'Y';
-
-    private const NO = 'N';
 
     private const LINE_SEPARATOR = "\n";
 
@@ -73,13 +68,24 @@ final class PlatformOrders
         $this->api = new OrderApi($client);
     }
 
-    public function __invoke(object $event): void
+    public function __invoke(PurchaseCreated|PurchaseRevoked|FulfillmentStatusChanged|ReturnStatusChanged $event): void
     {
-        match (true) {
-            $event instanceof PurchaseCreated => $this->purchased($event),
-            $event instanceof PurchaseRevoked => $this->revoked($event),
-            $event instanceof FulfillmentStatusChanged => $this->changed($event),
-        };
+        $fulfillmentId = $event instanceof PurchaseRevoked ? self::fulfillmentOf($event->purchaseId) : $event->fulfillmentId;
+        if ($fulfillmentId === null) {
+            return;
+        }
+        self::locked($fulfillmentId, function () use ($event, $fulfillmentId): void {
+            $orderId = self::orderId($fulfillmentId);
+            if ($orderId === null && ! $event instanceof PurchaseCreated) {
+                return;
+            }
+            // OTO-CLI-0168
+            $fulfillment = $this->api->fulfillmentGetById($fulfillmentId);
+            $orderId ??= $this->create($fulfillment);
+            if ($orderId !== null) {
+                $this->follow($orderId, $fulfillment);
+            }
+        });
     }
 
     public static function orderId(string $fulfillmentId): ?int
@@ -114,23 +120,30 @@ final class PlatformOrders
 
     public function dispatch(int $orderId, DispatchFulfillmentRequestDto $request): string
     {
-        return $this->apply($orderId, $this->api->fulfillmentDispatch(self::platformId($orderId), $request)->status);
+        return $this->advance($orderId, fn (string $fulfillmentId) => $this->api->fulfillmentDispatch($fulfillmentId, $request));
     }
 
     public function handOver(int $orderId, string $pickupCode): string
     {
-        return $this->apply($orderId, $this->api->fulfillmentHandOver(
-            self::platformId($orderId),
+        return $this->advance($orderId, fn (string $fulfillmentId) => $this->api->fulfillmentHandOver(
+            $fulfillmentId,
             new HandOverFulfillmentRequestDto(['pickupCode' => $pickupCode]),
-        )->status);
+        ));
     }
 
     public function cancel(int $orderId, ?string $reason): string
     {
-        return $this->apply($orderId, $this->api->fulfillmentCancel(
-            self::platformId($orderId),
+        return $this->advance($orderId, fn (string $fulfillmentId) => $this->api->fulfillmentCancel(
+            $fulfillmentId,
             new CancelFulfillmentRequestDto(['reason' => $reason]),
-        )->status);
+        ));
+    }
+
+    private function advance(int $orderId, callable $action): string
+    {
+        $fulfillmentId = self::platformId($orderId);
+
+        return self::locked($fulfillmentId, fn () => $this->follow($orderId, $action($fulfillmentId)));
     }
 
     public function document(string $shipmentId, string $type): StreamInterface
@@ -143,24 +156,23 @@ final class PlatformOrders
         return self::fulfillmentId($orderId) ?? throw new RuntimeException('Order '.$orderId.' has no OPOTOPO fulfillment');
     }
 
-    private function purchased(PurchaseCreated $event): void
+    private static function fulfillmentOf(string $purchaseId): ?string
     {
-        if ($event->fulfillmentId === null) {
-            return;
-        }
+        $purchase = PurchaseTable::getByPrimary($purchaseId, ['select' => ['ORDER_ID']])->fetch();
+
+        return $purchase === false ? null : self::fulfillmentId((int) $purchase['ORDER_ID']);
+    }
+
+    private static function locked(string $fulfillmentId, callable $work): mixed
+    {
         $connection = Application::getConnection();
-        if (! $connection->lock(self::LOCK.$event->fulfillmentId, self::LOCK_WAIT)) {
-            throw new RuntimeException('Fulfillment '.$event->fulfillmentId.' is locked');
+        if (! $connection->lock(self::LOCK.$fulfillmentId, self::LOCK_WAIT)) {
+            throw new RuntimeException('Fulfillment '.$fulfillmentId.' is locked');
         }
         try {
-            // OTO-CLI-0168
-            $fulfillment = $this->api->fulfillmentGetById($event->fulfillmentId);
-            $orderId = self::orderId($event->fulfillmentId) ?? $this->create($fulfillment);
-            if ($orderId !== null) {
-                $this->apply($orderId, $fulfillment->status);
-            }
+            return $work();
         } finally {
-            $connection->unlock(self::LOCK.$event->fulfillmentId);
+            $connection->unlock(self::LOCK.$fulfillmentId);
         }
     }
 
@@ -205,20 +217,13 @@ final class PlatformOrders
         foreach ($shipments as $shipment) {
             $shipment->setField('DEDUCTED', self::YES);
         }
-        $connection = Application::getConnection();
-        $connection->startTransaction();
-        try {
+        self::transactional(static function () use ($order, $fulfillment, $purchases): void {
             self::check($order->save());
             self::check(OrderTable::add(['ORDER_ID' => $order->getId(), 'FULFILLMENT_ID' => $fulfillment['id'], 'STATUS' => self::PENDING]));
             foreach ($purchases as $purchaseId => $item) {
                 self::check(PurchaseTable::add(['PURCHASE_ID' => $purchaseId, 'ORDER_ID' => $order->getId(), 'BASKET_ID' => $item->getId()]));
             }
-            $connection->commitTransaction();
-        } catch (Throwable $failure) {
-            $connection->rollbackTransaction();
-
-            throw $failure;
-        }
+        });
 
         return (int) $order->getId();
     }
@@ -286,87 +291,30 @@ final class PlatformOrders
         ]))));
     }
 
-    private function revoked(PurchaseRevoked $event): void
+    private function follow(int $orderId, FulfillmentResponseDto $fulfillment): string
     {
-        $purchase = PurchaseTable::getByPrimary($event->purchaseId)->fetch();
-        $order = $purchase === false ? null : Order::load((int) $purchase['ORDER_ID']);
-        $item = $order?->getBasket()->getItemById((int) $purchase['BASKET_ID']);
-        if ($item === null || $order->isCanceled()) {
-            return;
+        $status = $fulfillment->status;
+        if (self::status($orderId) !== $status) {
+            $this->apply($orderId, $fulfillment);
         }
-        $status = $order->getField('STATUS_ID');
-        $shipment = $this->shipmentOf($order, $item);
-        if ($shipment?->isShipped()) {
-            self::check($shipment->setField('DEDUCTED', self::NO));
-            self::check($order->save());
+        if ($status !== self::CANCELLED) {
+            OrderSettlement::settle($orderId, $fulfillment);
         }
-        self::check($item->delete());
-        $this->repay($order);
-        if ($shipment !== null && ! $shipment->getShipmentItemCollection()->isEmpty()) {
-            self::check($shipment->setField('DEDUCTED', self::YES));
-        }
-        self::check($order->setField('STATUS_ID', $status));
-        self::check($order->save());
+
+        return $status;
     }
 
-    private function changed(FulfillmentStatusChanged $event): void
+    private function apply(int $orderId, FulfillmentResponseDto $fulfillment): void
     {
-        $orderId = self::orderId($event->fulfillmentId);
-        if ($orderId !== null) {
-            $this->apply($orderId, $this->fulfillment($orderId)->status);
-        }
-    }
-
-    private function apply(int $orderId, string $status): string
-    {
-        if (self::status($orderId) === $status) {
-            return $status;
-        }
+        $status = $fulfillment->status;
         $order = Order::load($orderId);
         if ($status === self::RECEIVED) {
             self::check($order->setField('STATUS_ID', OrderStatus::getFinalStatus()));
             self::check($order->save());
         } elseif ($status === self::CANCELLED && ! $order->isCanceled()) {
-            foreach ($order->getShipmentCollection()->getNotSystemItems() as $shipment) {
-                if ($shipment->isShipped()) {
-                    self::check($shipment->setField('DEDUCTED', self::NO));
-                }
-            }
-            foreach ($order->getPaymentCollection() as $payment) {
-                self::check($payment->setPaid(self::NO));
-            }
-            self::check($order->save());
-            self::check($order->setField('CANCELED', self::YES));
-            self::check($order->save());
+            OrderSettlement::cancel($order, $fulfillment);
         }
         self::check(OrderTable::update($orderId, ['STATUS' => $status]));
-
-        return $status;
-    }
-
-    private function shipmentOf(Order $order, BasketItem $item): ?Shipment
-    {
-        foreach ($order->getShipmentCollection()->getNotSystemItems() as $shipment) {
-            if ($shipment->getShipmentItemCollection()->getItemByBasketCode($item->getBasketCode()) !== null) {
-                return $shipment;
-            }
-        }
-
-        return null;
-    }
-
-    private function repay(Order $order): void
-    {
-        /** @var Payment $payment */
-        foreach ($order->getPaymentCollection() as $payment) {
-            if ($payment->isPaid()) {
-                self::check($payment->setPaid(self::NO));
-            }
-            self::check($payment->setField('SUM', $order->getPrice()));
-            if ($order->getPrice() > 0) {
-                self::check($payment->setPaid(self::YES));
-            }
-        }
     }
 
     public static function method(string $method): string
@@ -384,12 +332,5 @@ final class PlatformOrders
         Loc::loadMessages(__FILE__);
 
         return Settings::message($name, $replace);
-    }
-
-    private static function check(Result $result): void
-    {
-        if (! $result->isSuccess()) {
-            throw new RuntimeException(implode('; ', $result->getErrorMessages()));
-        }
     }
 }

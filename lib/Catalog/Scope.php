@@ -17,6 +17,7 @@ final class Scope
         public readonly ?int $skuId,
         public readonly ?int $brandId,
         public readonly ?int $galleryId,
+        public readonly ?int $productCodeId,
         public readonly array $attributeIds,
         public readonly array $offerTreeIds,
         private readonly array $sections,
@@ -34,7 +35,7 @@ final class Scope
      */
     public function propertyIds(): array
     {
-        return array_values(array_unique(array_filter([$this->skuId, $this->brandId, $this->galleryId, ...$this->attributeIds])));
+        return array_values(array_unique(array_filter([$this->skuId, $this->brandId, $this->galleryId, $this->productCodeId, ...$this->attributeIds])));
     }
 
     /**
