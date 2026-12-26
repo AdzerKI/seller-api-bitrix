@@ -29,6 +29,7 @@ use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\FulfillmentResponseDto;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\HandOverFulfillmentRequestDto;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\OrderApi;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Currency;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\CourierDay;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\DispatchForm;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\SellerApiClient;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Webhooks\FulfillmentStatusChanged;
@@ -116,6 +117,14 @@ final class PlatformOrders
     public function dropOffPoints(int $orderId): array
     {
         return $this->api->fulfillmentDropOffPoints(self::platformId($orderId));
+    }
+
+    /**
+     * @return list<CourierDay>
+     */
+    public function courierDays(int $orderId): array
+    {
+        return array_map(CourierDay::of(...), $this->api->fulfillmentCourierDays(self::platformId($orderId)));
     }
 
     public function dispatch(int $orderId, DispatchFulfillmentRequestDto $request): string

@@ -3,6 +3,7 @@
 namespace Masstech\Opotopo\Admin;
 
 use Bitrix\Main\Localization\Loc;
+use Bitrix\Main\Type\Date;
 use Bitrix\Main\Type\DateTime;
 use Bitrix\Sale\Order;
 use Masstech\Opotopo\Controller\Fulfillment;
@@ -13,13 +14,19 @@ use Masstech\Opotopo\Platform;
 use Masstech\Opotopo\Settings;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\DispatchFulfillmentRequestDto;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Api\Model\FulfillmentResponseDto;
+use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\CourierDay;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Orders\DispatchForm;
 use Masstech\Opotopo\Vendor\Opotopo\SellerApi\Problem;
 use Throwable;
 
 final class OrderBlock
 {
-    public const SCRIPT = Installation::SCRIPTS.'/'.Settings::MODULE.'/order.js';
+    public const SCRIPTS = [
+        Installation::SCRIPTS.'/'.Settings::MODULE.'/dispatch-form.js',
+        Installation::SCRIPTS.'/'.Settings::MODULE.'/order.js',
+    ];
+
+    private const DATE_FORMAT = 'Y-m-d';
 
     private const BLOCK = Settings::PREFIX;
 
@@ -50,7 +57,7 @@ final class OrderBlock
             'BLOCKSET' => self::BLOCK,
             'getBlocksBrief' => static fn () => [self::BLOCK => ['TITLE' => self::text('title')]],
             'getBlockContent' => static fn (string $code) => $code === self::BLOCK ? self::render($order) : '',
-            'getScripts' => static fn () => '<script src="'.self::SCRIPT.'"></script>',
+            'getScripts' => static fn () => implode('', array_map(static fn (string $script) => '<script src="'.$script.'"></script>', self::SCRIPTS)),
         ];
     }
 
@@ -153,13 +160,25 @@ final class OrderBlock
             $points = [];
             $html .= '<p class="adm-info-message-red">'.htmlspecialcharsbx(self::text('points_failed', ['#ERROR#' => Problem::message($failure)])).'</p>';
         }
-        $html .= '<p><label>'.htmlspecialcharsbx(self::text('drop_off_point')).'<br><select name="fields['.DispatchForm::DROP_OFF_POINT.']">'
-            .'<option value="">'.htmlspecialcharsbx(self::text('courier_pickup')).'</option>';
+        try {
+            $days = $orders->courierDays($orderId);
+        } catch (Throwable $failure) {
+            $days = null;
+            $html .= '<p class="adm-info-message-red">'.htmlspecialcharsbx(self::text('courier_days_failed', ['#ERROR#' => Problem::message($failure)])).'</p>';
+        }
+        if ($days === []) {
+            $html .= '<p>'.htmlspecialcharsbx(self::text('courier_days_empty')).'</p>';
+        }
+        $html .= '<div data-opotopo-dispatch><p><label>'.htmlspecialcharsbx(self::text('drop_off_point'))
+            .'<br><select name="fields['.DispatchForm::DROP_OFF_POINT.']" autocomplete="off" data-opotopo-drop-off>';
+        if ($days !== []) {
+            $html .= '<option value="">'.htmlspecialcharsbx(self::text('courier_pickup')).'</option>';
+        }
         foreach ($points as $point) {
             $html .= '<option value="'.htmlspecialcharsbx($point['externalId']).'">'
                 .htmlspecialcharsbx(implode(self::NAME_SEPARATOR, array_filter([$point['name'] ?? null, $point['addressLine'] ?? null]))).'</option>';
         }
-        $html .= '</select></label></p>';
+        $html .= '</select></label></p>'.($days ? self::courier($days) : '');
         $place = '<fieldset data-opotopo-place><legend>'.htmlspecialcharsbx(self::text('place', ['#NUMBER#' => self::NUMBER])).'</legend><p>';
         foreach (DispatchForm::SIZES as $size) {
             $place .= '<label>'.htmlspecialcharsbx(self::text('size_'.$size)).' <input type="number" min="0" step="any" size="6" name="fields['.self::PLACES.']['
@@ -176,7 +195,33 @@ final class OrderBlock
         return $html.'<div data-opotopo-places><p>'.htmlspecialcharsbx(self::text('places_hint')).'</p>'
             .str_replace([self::INDEX, self::NUMBER], ['0', '1'], $place)
             .'<template>'.$place.'</template></div>'
-            .'<p><button type="button" class="adm-btn" data-opotopo-add-place>'.htmlspecialcharsbx(self::text('add_place')).'</button></p>';
+            .'<p><button type="button" class="adm-btn" data-opotopo-add-place>'.htmlspecialcharsbx(self::text('add_place')).'</button></p></div>';
+    }
+
+    /**
+     * @param  non-empty-list<CourierDay>  $days
+     */
+    private static function courier(array $days): string
+    {
+        $dates = '';
+        $hours = '';
+        foreach ($days as $index => $day) {
+            $dates .= '<option value="'.htmlspecialcharsbx($day->date).'">'
+                .htmlspecialcharsbx((new Date($day->date, self::DATE_FORMAT))->toString()).'</option>';
+            $hours .= '<p data-opotopo-courier-day="'.htmlspecialcharsbx($day->date).'"'.($index === 0 ? '' : ' hidden').'>';
+            foreach (DispatchForm::COURIER_HOURS as $edge) {
+                $hours .= '<label>'.htmlspecialcharsbx(self::text('courier_'.$edge)).' <select name="fields['.DispatchForm::COURIER_DAYS.']['
+                    .htmlspecialcharsbx($day->date).']['.$edge.']" autocomplete="off">'
+                    .implode('', array_map(
+                        static fn (string $time) => '<option'.($time === $day->proposed[$edge] ? ' selected' : '').'>'.$time.'</option>',
+                        $day->hours[$edge],
+                    )).'</select></label> ';
+            }
+            $hours .= '</p>';
+        }
+
+        return '<div data-opotopo-courier><p><label>'.htmlspecialcharsbx(self::text('courier_date'))
+            .'<br><select name="fields['.DispatchForm::COURIER_DATE.']" autocomplete="off" data-opotopo-courier-date>'.$dates.'</select></label></p>'.$hours.'</div>';
     }
 
     public static function text(string $name, ?array $replace = null): string

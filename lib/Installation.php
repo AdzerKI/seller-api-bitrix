@@ -15,6 +15,8 @@ final class Installation
 
     public const SCRIPTS = '/bitrix/js';
 
+    private const CORE_SCRIPTS = '/vendor-prefixed/vendor/opotopo/seller-api/assets';
+
     public static function ensure(): void
     {
         $version = (string) ModuleManager::getVersion(Settings::MODULE);
@@ -29,6 +31,7 @@ final class Installation
             Schema::install();
             DeleteDirFilesEx(self::SCRIPTS.'/'.Settings::MODULE);
             CopyDirFiles(dirname(__DIR__).'/install/js', Application::getDocumentRoot().self::SCRIPTS, true, true);
+            CopyDirFiles(dirname(__DIR__).self::CORE_SCRIPTS, Application::getDocumentRoot().self::SCRIPTS.'/'.Settings::MODULE);
             Events::register();
             Sync::schedule();
             Settings::set(self::VERSION, $version);
